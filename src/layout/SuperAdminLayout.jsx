@@ -9,6 +9,7 @@ const NAV_ITEMS = [
   { to: '/superadmin', label: 'Overview', end: true },
   { to: '/superadmin/tenants', label: 'Tenants' },
   { to: '/superadmin/plans', label: 'Plans' },
+  { to: '/superadmin/site-content', label: 'Home page content' },
 ];
 
 export function SuperAdminLayout() {

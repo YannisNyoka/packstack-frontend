@@ -64,6 +64,9 @@ const TenantDetailPage = lazy(() =>
   import('./pages/superadmin/TenantDetailPage.jsx').then((m) => ({ default: m.TenantDetailPage }))
 );
 const PlansPage = lazy(() => import('./pages/superadmin/PlansPage.jsx').then((m) => ({ default: m.PlansPage })));
+const SiteContentPage = lazy(() =>
+  import('./pages/superadmin/SiteContentPage.jsx').then((m) => ({ default: m.SiteContentPage }))
+);
 
 export default function App() {
   return (
@@ -148,6 +151,7 @@ export default function App() {
                       <Route path="tenants" element={<TenantsPage />} />
                       <Route path="tenants/:id" element={<TenantDetailPage />} />
                       <Route path="plans" element={<PlansPage />} />
+                      <Route path="site-content" element={<SiteContentPage />} />
                     </Route>
                   </Route>
 

@@ -48,6 +48,37 @@ export async function platformFetch(path, { method = 'GET', body, retry = true }
   return res.json();
 }
 
+/**
+ * Same auth/retry contract as platformFetch, for a multipart file upload -
+ * formData must NOT be JSON-stringified and must NOT get a manual
+ * Content-Type header (the browser sets the multipart boundary itself when
+ * given a FormData body directly). Mirrors api/client.js's apiUpload.
+ */
+export async function platformUpload(path, formData, { method = 'POST', retry = true } = {}) {
+  const url = `${API_BASE}/api/platform${path}`;
+  const headers = {};
+  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+
+  const res = await fetch(url, {
+    method,
+    headers,
+    credentials: 'include',
+    body: formData,
+  });
+
+  if (res.status === 401 && retry) {
+    const refreshed = await refreshPlatformAccessToken();
+    if (refreshed) return platformUpload(path, formData, { method, retry: false });
+  }
+
+  if (!res.ok) {
+    const { message, code, details } = await parseErrorBody(res);
+    throw new ApiError(res.status, message || `Request failed (${res.status})`, code, details);
+  }
+
+  return res.json();
+}
+
 export async function refreshPlatformAccessToken() {
   try {
     const res = await fetch(`${API_BASE}/api/platform/auth/refresh`, { method: 'POST', credentials: 'include' });
