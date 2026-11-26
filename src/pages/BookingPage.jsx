@@ -18,6 +18,26 @@ const RETURN_STATUS = new URLSearchParams(window.location.search).get('depositSu
       ? 'failed'
       : null;
 
+// Yoco's hosted checkout is a full page navigation away and back - every
+// React state value (selected service/staff/slot) is gone by the time the
+// success screen mounts. Stashed here right before the redirect so that
+// screen can still show what was actually booked instead of a bare "thanks"
+// with no details - read once, then cleared, so a stale value never shows
+// up again on a later unrelated visit to this URL (e.g. a bookmarked/shared
+// link with no real checkout behind it).
+const PENDING_BOOKING_KEY = 'packstack_pending_booking';
+
+function readAndClearPendingBooking() {
+  if (RETURN_STATUS !== 'success') return null;
+  try {
+    const raw = sessionStorage.getItem(PENDING_BOOKING_KEY);
+    sessionStorage.removeItem(PENDING_BOOKING_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function BookingPage() {
   const { customer, booting: customerAuthBooting } = useCustomerAuth();
   const location = useLocation();
@@ -27,6 +47,7 @@ export function BookingPage() {
   const [depositConfig, setDepositConfig] = useState({ required: false, amountZAR: 0, requireCustomerAccount: true });
   const [loadError, setLoadError] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [pendingBooking] = useState(readAndClearPendingBooking);
 
   const [step, setStep] = useState('services');
   const [selectedServiceIds, setSelectedServiceIds] = useState([]);
@@ -44,7 +65,14 @@ export function BookingPage() {
 
   useEffect(() => {
     if (RETURN_STATUS) {
-      setLoading(false); // the post-Yoco-redirect screen doesn't need the booking data at all
+      // The post-Yoco-redirect screen doesn't need services/staff/deposit
+      // config, but it does need the tenant's branding so it isn't a bare,
+      // unbranded dead end with no way back to the site.
+      bookingApi
+        .getTheme()
+        .then(setTheme)
+        .catch(() => {})
+        .finally(() => setLoading(false));
       return;
     }
     (async () => {
@@ -143,6 +171,24 @@ export function BookingPage() {
     try {
       if (depositConfig.required) {
         const { checkoutUrl } = await api.createDepositCheckout(bookingData);
+        try {
+          sessionStorage.setItem(
+            PENDING_BOOKING_KEY,
+            JSON.stringify({
+              serviceNames: selectedServices.map((s) => s.name),
+              staffName: selectedStaff?.name || null,
+              startTime: selectedSlot,
+              endTime: new Date(new Date(selectedSlot).getTime() + totalDuration * 60000).toISOString(),
+              notes: details.notes || '',
+              depositAmountZAR: depositConfig.amountZAR,
+              contactLabel: customer ? customer.phone : details.phone,
+              contactEmail: customer ? customer.email : details.email,
+            })
+          );
+        } catch {
+          // sessionStorage unavailable (private browsing, etc.) - the
+          // success screen just falls back to its plain, detail-free message.
+        }
         window.location.href = checkoutUrl;
         return;
       }
@@ -211,13 +257,63 @@ export function BookingPage() {
 
   if (RETURN_STATUS) {
     return (
-      <div className={styles.wrap}>
+      <div
+        className={styles.wrap}
+        style={{ '--brand': primaryColor, '--color-primary': primaryColor, '--color-accent': accentColor }}
+      >
         <div className={styles.inner}>
+          <AccountHeader theme={theme} />
           <div className="card">
             {RETURN_STATUS === 'success' ? (
               <>
                 <h2 style={{ marginTop: 0 }}>Thanks for your payment!</h2>
-                <p className="muted">We're confirming your booking now - you'll receive a confirmation shortly.</p>
+                {pendingBooking ? (
+                  <>
+                    <p>
+                      {pendingBooking.serviceNames.join(', ')}
+                      {pendingBooking.staffName ? ` with ${pendingBooking.staffName}` : ''}
+                      <br />
+                      {new Date(pendingBooking.startTime).toLocaleDateString()} at {formatTime(pendingBooking.startTime)}
+                    </p>
+                    <p className="muted">
+                      Deposit paid: R{Number(pendingBooking.depositAmountZAR).toFixed(2)}. We've sent a confirmation
+                      to {pendingBooking.contactLabel}
+                      {pendingBooking.contactEmail ? ` and ${pendingBooking.contactEmail}` : ''}.
+                    </p>
+                    <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                      <a
+                        className="btn"
+                        href={buildGoogleCalendarUrl({
+                          title: `${pendingBooking.serviceNames.join(', ')} at ${theme?.businessName || 'your appointment'}`,
+                          startTime: pendingBooking.startTime,
+                          endTime: pendingBooking.endTime,
+                          details: [
+                            pendingBooking.staffName ? `With ${pendingBooking.staffName}` : '',
+                            pendingBooking.notes,
+                          ]
+                            .filter(Boolean)
+                            .join(' — '),
+                          location: theme?.contactInfo?.address || '',
+                        })}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Add to Google Calendar
+                      </a>
+                      <Link className="btn btn-primary" to="/book">
+                        Book another appointment
+                      </Link>
+                    </div>
+                    <InstallAppPrompt businessName={theme?.businessName} />
+                  </>
+                ) : (
+                  <>
+                    <p className="muted">We're confirming your booking now - you'll receive a confirmation shortly.</p>
+                    <Link className="btn btn-primary" style={{ marginTop: 8 }} to="/book">
+                      Book another appointment
+                    </Link>
+                  </>
+                )}
               </>
             ) : (
               <>
@@ -226,9 +322,9 @@ export function BookingPage() {
                   Your payment {RETURN_STATUS === 'cancelled' ? 'was cancelled' : 'did not go through'}, so your slot
                   was not reserved. Please try booking again.
                 </p>
-                <a className="btn btn-primary" style={{ marginTop: 8 }} href="/book">
+                <Link className="btn btn-primary" style={{ marginTop: 8 }} to="/book">
                   Book again
-                </a>
+                </Link>
               </>
             )}
           </div>
